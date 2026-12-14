@@ -1,5 +1,5 @@
 --!nonstrict
---[[ flowed.cats v1.1.3F ]]
+--[[ flowed.cats v1.1.1 ]]
 
 --[[
 	Boot order : splash loader -> assets -> MODULES (compiled from the sources below) -> game detection
@@ -20,7 +20,7 @@
 	Test hook: set getgenv().FlowedPlaceId = <PlaceId> before running to mount another place's module.
 ]]
 --
-print'local edited'
+print("local edited")
 local CONFIG = {
     Name = "flowed.cats",
     Version = "v1.1.1",
@@ -5581,6 +5581,8 @@ local fs = {
 }
 local fsOk = fs.write and fs.read and fs.isfile and fs.isfolder and fs.mk and fs.list and fs.del and true or false
 
+local setId = setthreadidentity or setidentity or set_thread_identity
+local getId = getthreadidentity or getidentity or get_thread_identity
 local genv = (getgenv and getgenv()) or _G
 local PLACE_ID = tonumber(genv.FlowedPlaceId) or game.PlaceId
 
@@ -8002,10 +8004,8 @@ end
 -- ---- AIM --------------------------------------------------------------------------
 local fovCircle
 local function fovCenter()
-    if F.fov_style == 0 then
-        return UIS:GetMouseLocation()
-    end -- Mouse
-    return Camera.ViewportSize / 2 -- Center
+    if F.fov_style == 0 and not UIS.TouchEnabled then return UIS:GetMouseLocation() end
+    return Camera.ViewportSize / 2
 end
 local function aimTargetPart(c)
     if F.aim_part == 1 then
@@ -8324,7 +8324,80 @@ local function hbSync() -- debounced: enable / size / part / transparency change
     end)
 end
 
-local function createESP(_p)
+local EDraw, EHigh = {}, {}
+local ALLY = Color3.fromRGB(80, 160, 255)
+local OCCLUDED = Color3.fromRGB(255, 80, 80)
+local CUBE_EDGES = {
+    { 1, 2 }, { 3, 4 }, { 5, 6 }, { 7, 8 },
+    { 1, 3 }, { 2, 4 }, { 5, 7 }, { 6, 8 },
+    { 1, 5 }, { 2, 6 }, { 3, 7 }, { 4, 8 },
+}
+local BONES = {
+    "Head", "UpperSpine", "LeftShoulder", "LeftUpperArm", "LeftLowerArm",
+    "RightShoulder", "RightUpperArm", "RightLowerArm", "LeftHip", "LeftUpperLeg",
+    "LeftLowerLeg", "RightHip", "RightUpperLeg", "RightLowerLeg",
+}
+
+local function vp2(pos)
+    local v = Camera:WorldToViewportPoint(pos)
+    return Vector2.new(v.X, v.Y), v.Z
+end
+local function drawLine(l, a, b, color)
+    l.From, l.To, l.Color, l.Visible = a, b, color, true
+end
+local function hideESP(d, h)
+    for _, l in ipairs(d.box) do l.Visible = false end
+    for _, l in pairs(d.skel) do l.Visible = false end
+    if d.name then d.name.Visible = false end
+    if d.dist then d.dist.Visible = false end
+    if h then h.Enabled = false end
+end
+local function isTeammate(p)
+    return LocalPlayer.Team ~= nil and p.Team == LocalPlayer.Team
+end
+local visParams = RaycastParams.new()
+visParams.FilterType = Enum.RaycastFilterType.Exclude
+local function isVisible(c, camPos)
+    local root = c:FindFirstChild("HumanoidRootPart")
+    if not root then return false end
+    visParams.FilterDescendantsInstances = { LocalPlayer.Character, c }
+    return workspace:Raycast(camPos, root.Position - camPos, visParams) == nil
+end
+
+local function newLine()
+    local l = Drawing.new("Line")
+    l.Thickness, l.Visible = 1, false
+    return l
+end
+local function newText()
+    local t = Drawing.new("Text")
+    t.Size, t.Center, t.Outline, t.Visible = 13, true, true, false
+    return t
+end
+local function createESP(p)
+    if p == LocalPlayer or EDraw[p] then return end
+    local d = { box = {}, skel = {} }
+    if hasDrawing then
+        for i = 1, 12 do d.box[i] = newLine() end
+        for _, n in ipairs(BONES) do d.skel[n] = newLine() end
+        d.name, d.dist = newText(), newText()
+    end
+    EDraw[p] = d
+    local h = Instance.new("Highlight")
+    h.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+    h.Enabled = false
+    EHigh[p] = h
+end
+local function removeESP(p)
+    local d, h = EDraw[p], EHigh[p]
+    if d then
+        for _, l in ipairs(d.box) do pcall(function() l:Remove() end) end
+        for _, l in pairs(d.skel) do pcall(function() l:Remove() end) end
+        if d.name then pcall(function() d.name:Remove() end) end
+        if d.dist then pcall(function() d.dist:Remove() end) end
+    end
+    if h then pcall(function() h:Destroy() end) end
+    EDraw[p], EHigh[p] = nil, nil
 end
 
 local function debugCheckNil()
@@ -8607,27 +8680,24 @@ genv.flowedcats = {
 -- must not keep the splash screen at 80% forever.
 local function runWithTimeout(fn, timeoutSeconds, ...)
     local args = table.pack(...)
-    local finished = false
-    local result
+    local finished, result = false, nil
+    local id = getId and select(2, pcall(getId)) or nil
     local worker = task.spawn(function()
+        if id and setId then pcall(setId, id) end
         result = table.pack(pcall(fn, table.unpack(args, 1, args.n)))
         finished = true
     end)
-
     local deadline = os.clock() + timeoutSeconds
     while not finished and os.clock() < deadline do
         task.wait(0.05)
     end
-
     if not finished then
         pcall(task.cancel, worker)
         return false, ("timed out after %ds"):format(timeoutSeconds)
     end
-
     if not result or not result[1] then
         return false, result and tostring(result[2]) or "module task failed"
     end
-
     return true, table.unpack(result, 2, result.n)
 end
 
