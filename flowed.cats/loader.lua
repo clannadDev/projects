@@ -1,5 +1,5 @@
 --!nonstrict
---[[ flowed.cats v1.1.6B ]]
+--[[ flowed.cats v1.1.7B ]]
 
 --[[
 	Boot order : splash loader -> assets -> MODULES (compiled from the sources below) -> game detection
@@ -4258,7 +4258,7 @@ local MODULES = {
                         need(Network ~= nil and Network.InvokeServer ~= nil, "Network.InvokeServer")
                     end
                 end
-                
+
             	local gameService = Workspace:FindFirstChild(CONFIG.GameService)
             	local orderEvent = gameService and gameService:FindFirstChild(CONFIG.OrderEvent)
             	need(orderEvent and orderEvent:IsA("RemoteEvent"), "Workspace." .. CONFIG.GameService .. "." .. CONFIG.OrderEvent)
@@ -5600,6 +5600,41 @@ local fs = {
 local fsOk = fs.write and fs.read and fs.isfile and fs.isfolder and fs.mk and fs.list and fs.del and true or false
 
 local genv = (getgenv and getgenv()) or _G
+-- mobile block: Flow Executor (PC) only
+if UIS.TouchEnabled and not UIS.KeyboardEnabled then
+    task.spawn(function()
+        local msg = "flowed.cats\nHub does not support mobile devices\nFlow Executor (PC) only"
+        local ok = pcall(function()
+            local g = Instance.new("ScreenGui")
+            g.Name = "FlowedMobileBlock"
+            g.IgnoreGuiInset = true
+            g.DisplayOrder = 10010
+            g.ResetOnSpawn = false
+            g.Parent = (gethui and gethui()) or game:GetService("CoreGui")
+            local f = Instance.new("Frame")
+            f.Size = UDim2.fromScale(1, 1)
+            f.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+            f.Parent = g
+            local t = Instance.new("TextLabel")
+            t.Size = UDim2.fromScale(1, 1)
+            t.BackgroundTransparency = 1
+            t.TextColor3 = Color3.new(1, 1, 1)
+            t.Font = Enum.Font.GothamBold
+            t.TextScaled = true
+            t.Text = msg
+            t.Parent = f
+            task.wait(6)
+            g:Destroy()
+        end)
+        if not ok then
+            warn("[flowed.cats] " .. msg:gsub("\n", " | "))
+        end
+        pcall(function()
+            LocalPlayer:Kick(msg)
+        end)
+    end)
+    return
+end
 local setId = setthreadidentity or setidentity or set_thread_identity
 local getId = getthreadidentity or getidentity or get_thread_identity
 local realRequire = require
