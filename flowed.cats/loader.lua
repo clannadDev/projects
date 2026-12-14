@@ -1,5 +1,5 @@
 --!nonstrict
---[[ flowed.cats v1.1.1F ]]
+--[[ flowed.cats v1.1.12F ]]
 
 --[[
 	Boot order : splash loader -> assets -> MODULES (compiled from the sources below) -> game detection
@@ -8324,30 +8324,17 @@ local function hbSync() -- debounced: enable / size / part / transparency change
     end)
 end
 
-local genericOn = false
-local ok, err = pcall(function()
-    assert(type(createESP) == "function", "createESP is " .. type(createESP))
-    assert(type(track) == "function", "track is " .. type(track))
-    assert(type(report) == "function", "report is " .. type(report))
-    assert(type(guard) == "function", "guard is " .. type(guard))
-    assert(type(aimStep) == "function", "aimStep is " .. type(aimStep))
-    assert(type(aspectStep) == "function", "aspectStep is " .. type(aspectStep))
-    assert(type(viewFovStep) == "function", "viewFovStep is " .. type(viewFovStep))
-    if hasDrawing then
-        assert(type(Drawing) == "table" and type(Drawing.new) == "function", "Drawing.new missing")
-    end
-end)
-if not ok then
-    warn("[debug startGeneric] " .. tostring(err))
+local function createESP(_p)
 end
 
+local genericOn = false
 local function startGeneric()
     if genericOn then
         return
     end
     genericOn = true
     for _, p in ipairs(Players:GetPlayers()) do
-        createESP(p) -- function startGeneric
+        createESP(p) -- :8334 function startGeneric
     end
     track(Players.PlayerAdded:Connect(createESP))
     track(Players.PlayerRemoving:Connect(removeESP))
