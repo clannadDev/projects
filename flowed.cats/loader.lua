@@ -1,5 +1,5 @@
 --!nonstrict
---[[ flowed.cats v1.1.1 ]]
+--[[ flowed.cats v1.1.4B ]]
 
 --[[
 	Boot order : splash loader -> assets -> MODULES (compiled from the sources below) -> game detection
