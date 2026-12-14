@@ -1,5 +1,5 @@
 --!nonstrict
---[[ flowed.cats v1.1.4B ]]
+--[[ flowed.cats v1.1.5B ]]
 
 --[[
 	Boot order : splash loader -> assets -> MODULES (compiled from the sources below) -> game detection
@@ -2133,16 +2133,21 @@ local MODULES = {
             		local rv = p:FindFirstChild(CONFIG.Role)
             		return rv and tostring(rv.Value) or fallback
             	end
-            	local setId = setthreadidentity or setidentity or set_thread_identity
-            	local getId = getthreadidentity or getidentity or get_thread_identity
-            	local function atIdentity(fn, ...)
-            		if not (setId and getId) then return pcall(fn, ...) end
-            		local prev = getId()
-            		pcall(setId, CONFIG.Identity)
-            		local r = table.pack(pcall(fn, ...))
-            		pcall(setId, prev)
-            		return table.unpack(r, 1, r.n)
-            	end
+                local setId = setthreadidentity or setidentity or set_thread_identity
+                local getId = getthreadidentity or getidentity or get_thread_identity
+                local function atId(n, fn, ...)
+                    if not (setId and getId) then return pcall(fn, ...) end
+                    local prev = getId()
+                    pcall(setId, n)
+                    local r = table.pack(pcall(fn, ...))
+                    pcall(setId, prev)
+                    return table.unpack(r, 1, r.n)
+                end
+                local function loadLib(Library, name)
+                    local ok, v = atId(2, function() return Library:Load(name) end)
+                    if ok and v ~= nil then return v end
+                    return nil, tostring(v)
+                end
             	local function roleData()
             		local ok, d = atIdentity(Utils.GetRoleData, nil, LocalPlayer)
             		if ok and type(d) == "table" then return d end
@@ -5581,9 +5586,19 @@ local fs = {
 }
 local fsOk = fs.write and fs.read and fs.isfile and fs.isfolder and fs.mk and fs.list and fs.del and true or false
 
+local genv = (getgenv and getgenv()) or _G
 local setId = setthreadidentity or setidentity or set_thread_identity
 local getId = getthreadidentity or getidentity or get_thread_identity
-local genv = (getgenv and getgenv()) or _G
+local realRequire = require
+genv.__flowedRequire = function(m)
+    if not (setId and getId) then return realRequire(m) end
+    local prev = getId()
+    pcall(setId, 2)
+    local ok, res = pcall(realRequire, m)
+    pcall(setId, prev)
+    if not ok then error(res, 0) end
+    return res
+end
 local PLACE_ID = tonumber(genv.FlowedPlaceId) or game.PlaceId
 
 local function safeFileName(s)
@@ -5897,7 +5912,7 @@ local function compileModules()
             rec.err = "executor has no loadstring"
             report(entry.Name, rec.err)
         else
-            local fn, e = loadstr(entry.Source, "=" .. entry.Name)
+            local fn, e = loadstr("local require=__flowedRequire;" .. entry.Source, "=" .. entry.Name)
             if not fn then
                 rec.err = "compile error: " .. tostring(e)
                 report(entry.Name, rec.err)
