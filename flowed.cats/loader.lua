@@ -1,5 +1,5 @@
 --!nonstrict
---[[ flowed.cats v1]]
+--[[ flowed.cats v1.1.1 ]]
 
 --[[
 	Boot order : splash loader -> assets -> MODULES (compiled from the sources below) -> game detection
@@ -23,8 +23,8 @@
 
 local CONFIG = {
     Name = "flowed.cats",
-    Version = "v1.1.0",
-    Developer = "xaster1337",
+    Version = "v1.1.1",
+    Developer = "onexlib",
     Folder = "flowed.cats",
     LegacyFolder = "Wastflow.lol",
     MenuKey = "KeyCode:RightShift",
@@ -8573,6 +8573,34 @@ genv.flowedcats = {
 
 
 --// boot
+-- Run potentially yielding game modules with a timeout. A module that gets stuck
+-- must not keep the splash screen at 80% forever.
+local function runWithTimeout(fn, timeoutSeconds, ...)
+    local args = table.pack(...)
+    local finished = false
+    local result
+    local worker = task.spawn(function()
+        result = table.pack(pcall(fn, table.unpack(args, 1, args.n)))
+        finished = true
+    end)
+
+    local deadline = os.clock() + timeoutSeconds
+    while not finished and os.clock() < deadline do
+        task.wait(0.05)
+    end
+
+    if not finished then
+        pcall(task.cancel, worker)
+        return false, ("timed out after %ds"):format(timeoutSeconds)
+    end
+
+    if not result or not result[1] then
+        return false, result and tostring(result[2]) or "module task failed"
+    end
+
+    return true, table.unpack(result, 2, result.n)
+end
+
 local function boot()
     local loader = makeLoader()
     loader.step("Loading assets...", 0.2)
@@ -8603,7 +8631,15 @@ local function boot()
                 pcall(fs.del, hopPath)
             end
         end
-        modOk, firstTab = mountModule(rec)
+        loader.step("Loading game module...", 0.82)
+        local mountCallOk, mountOk, mountTab = runWithTimeout(mountModule, 8, rec)
+        if mountCallOk then
+            modOk, firstTab = mountOk, mountTab
+        else
+            modOk, firstTab = false, rec.entry.TabName or rec.entry.Name
+            report("Boot", "Module mount skipped: " .. tostring(mountOk))
+            loader.step("Module timeout - opening fallback menu...", 0.86)
+        end
         if modOk then
             setSub(rec.entry.Name .. " " .. rec.entry.Version, T.accent)
         else
