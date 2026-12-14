@@ -1,5 +1,5 @@
 --!nonstrict
---[[ flowed.cats for Flow executor ]]
+--[[ flowed.cats v1]]
 
 --[[
 	Boot order : splash loader -> assets -> MODULES (compiled from the sources below) -> game detection
@@ -6830,10 +6830,16 @@ local function updateMenuScale()
     if not camera then return end
 
     local viewport = camera.ViewportSize
-    local availableX = math.max(1, viewport.X - 24)
-    local availableY = math.max(1, viewport.Y - 24)
+    local isTouch = UIS.TouchEnabled
+    -- On phones reserve room for the floating toggle and account for portrait
+    -- layouts: the original 900x520 window must fit inside the usable screen.
+    local availableX = math.max(1, viewport.X - (isTouch and 24 or 32))
+    local availableY = math.max(1, viewport.Y - (isTouch and 100 or 32))
     local scale = math.min(1, availableX / 900, availableY / 520)
-    menuScale.Scale = math.max(0.35, scale)
+    if isTouch then
+        scale = math.min(scale, 0.72)
+    end
+    menuScale.Scale = math.max(isTouch and 0.25 or 0.35, scale)
     if settingsPopupScale then
         settingsPopupScale.Scale = menuScale.Scale
     end
@@ -6892,7 +6898,6 @@ local modalBtn = new("TextButton", {
     ZIndex = 9,
 }, gui) -- captures clicks outside the menu while it is open
 window.ZIndex = 10
-wm.ZIndex = 1
 
 -- watermark (bottom-left): icon | name | version | game
 local wm = new("Frame", {
@@ -6907,6 +6912,7 @@ local wm = new("Frame", {
     ZIndex = 1, -- watermark stays behind the menu
     Active = false,
 }, gui)
+wm.ZIndex = 1
 -- The watermark is display-only and must never intercept clicks intended
 -- for the game or for UI elements underneath it.
 pcall(function()
@@ -6933,6 +6939,74 @@ local wmName = lbl({ Text = CONFIG.Name, TextSize = 20, Size = UDim2.fromOffset(
 setFont(wmName, FONT_V2, Enum.FontWeight.Medium, Enum.FontStyle.Normal, Enum.Font.GothamBold)
 local wmVer = lbl({ Text = CONFIG.Version, TextSize = 16, TextColor3 = T.sub, Size = UDim2.fromOffset(0, 25), AutomaticSize = Enum.AutomaticSize.X, LayoutOrder = 2 }, wm)
 setFont(wmVer, FONT_V2, Enum.FontWeight.Light, Enum.FontStyle.Normal, Enum.Font.Arial)
+
+-- Mobile menu toggle: fixed near the top-center by default, draggable by touch/mouse.
+local setMenuVisible -- assigned below; forward declaration for the toggle callback
+local mobileToggle = new("TextButton", {
+    Name = "MobileMenuToggle",
+    AnchorPoint = Vector2.new(0.5, 0),
+    Position = UDim2.new(0.5, 0, 0, 25),
+    Size = UDim2.fromOffset(132, 36),
+    BackgroundColor3 = T.bg,
+    BackgroundTransparency = 0.06,
+    Text = "MENU  •  OPEN",
+    TextColor3 = T.text,
+    TextSize = 13,
+    Font = Enum.Font.GothamSemibold,
+    AutoButtonColor = true,
+    Active = true,
+    Selectable = false,
+    Visible = UIS.TouchEnabled,
+    ZIndex = 30,
+}, gui)
+corner(mobileToggle, 8)
+stroke(mobileToggle, T.line2, 0)
+pcall(function() mobileToggle.Interactable = true end)
+
+local toggleDragging = false
+local toggleDragInput = nil
+local toggleDragStart = nil
+local toggleStartPosition = nil
+local toggleDragged = false
+mobileToggle.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.Touch or input.UserInputType == Enum.UserInputType.MouseButton1 then
+        toggleDragging = true
+        toggleDragged = false
+        toggleDragInput = input
+        toggleDragStart = input.Position
+        toggleStartPosition = mobileToggle.Position
+    end
+end)
+UIS.InputChanged:Connect(function(input)
+    if not toggleDragging then return end
+    if input == toggleDragInput or input.UserInputType == Enum.UserInputType.MouseMovement then
+        local delta = input.Position - toggleDragStart
+        if delta.Magnitude > 5 then toggleDragged = true end
+        if toggleDragged then
+            mobileToggle.Position = UDim2.new(
+                toggleStartPosition.X.Scale,
+                toggleStartPosition.X.Offset + delta.X,
+                toggleStartPosition.Y.Scale,
+                toggleStartPosition.Y.Offset + delta.Y
+            )
+        end
+    end
+end)
+UIS.InputEnded:Connect(function(input)
+    if toggleDragging and (input == toggleDragInput or input.UserInputType == Enum.UserInputType.MouseButton1) then
+        toggleDragging = false
+        toggleDragInput = nil
+    end
+end)
+mobileToggle.Activated:Connect(function()
+    if toggleDragged then
+        toggleDragged = false
+        return
+    end
+    if not Menu.ready then return end
+    Menu.open = not Menu.open
+    setMenuVisible(Menu.open)
+end)
 local wmMod = lbl({ Text = "not supported", TextSize = 16, TextColor3 = T.sub, Size = UDim2.fromOffset(0, 25), AutomaticSize = Enum.AutomaticSize.X, LayoutOrder = 3 }, wm)
 setFont(wmMod, FONT_V2, Enum.FontWeight.Light, Enum.FontStyle.Normal, Enum.Font.Arial)
 
@@ -7277,16 +7351,24 @@ local function setMenuInput(on)
         UIS.MouseBehavior = Enum.MouseBehavior.Default
         UIS.MouseIconEnabled = true
         pcall(function()
-            CAS:BindActionAtPriority(
-                MENU_BLOCK_ACTION,
-                sinkMenuInput,
-                false,
-                2000,
-                Enum.UserInputType.MouseButton1,
-                Enum.UserInputType.MouseButton2,
-                Enum.UserInputType.MouseButton3,
-                Enum.UserInputType.Touch
-            )
+            if UIS.TouchEnabled then
+                -- Do not sink touch globally: mobile GUI buttons and the floating
+                -- open/close control must still receive taps.
+                CAS:BindActionAtPriority(
+                    MENU_BLOCK_ACTION, sinkMenuInput, false, 2000,
+                    Enum.UserInputType.MouseButton1,
+                    Enum.UserInputType.MouseButton2,
+                    Enum.UserInputType.MouseButton3
+                )
+            else
+                CAS:BindActionAtPriority(
+                    MENU_BLOCK_ACTION, sinkMenuInput, false, 2000,
+                    Enum.UserInputType.MouseButton1,
+                    Enum.UserInputType.MouseButton2,
+                    Enum.UserInputType.MouseButton3,
+                    Enum.UserInputType.Touch
+                )
+            end
         end)
         modalBtn.Modal = true
         modalBtn.Visible = true
@@ -7309,7 +7391,10 @@ local function setMenuInput(on)
         mouseUnlocked = false
     end
 end
-local function setMenuVisible(on)
+setMenuVisible = function(on)
+    if mobileToggle then
+        mobileToggle.Text = on and "MENU  •  CLOSE" or "MENU  •  OPEN"
+    end
     if menuTween then
         menuTween:Cancel()
     end
