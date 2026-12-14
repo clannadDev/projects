@@ -1,5 +1,5 @@
 --!nonstrict
---[[ flowed.cats v1.1.5B ]]
+--[[ flowed.cats v1.1.6B ]]
 
 --[[
 	Boot order : splash loader -> assets -> MODULES (compiled from the sources below) -> game detection
@@ -2133,21 +2133,16 @@ local MODULES = {
             		local rv = p:FindFirstChild(CONFIG.Role)
             		return rv and tostring(rv.Value) or fallback
             	end
-                local setId = setthreadidentity or setidentity or set_thread_identity
-                local getId = getthreadidentity or getidentity or get_thread_identity
-                local function atId(n, fn, ...)
-                    if not (setId and getId) then return pcall(fn, ...) end
-                    local prev = getId()
-                    pcall(setId, n)
-                    local r = table.pack(pcall(fn, ...))
-                    pcall(setId, prev)
-                    return table.unpack(r, 1, r.n)
-                end
-                local function loadLib(Library, name)
-                    local ok, v = atId(2, function() return Library:Load(name) end)
-                    if ok and v ~= nil then return v end
-                    return nil, tostring(v)
-                end
+            	local setId = setthreadidentity or setidentity or set_thread_identity
+            	local getId = getthreadidentity or getidentity or get_thread_identity
+            	local function atIdentity(fn, ...)
+            		if not (setId and getId) then return pcall(fn, ...) end
+            		local prev = getId()
+            		pcall(setId, CONFIG.Identity)
+            		local r = table.pack(pcall(fn, ...))
+            		pcall(setId, prev)
+            		return table.unpack(r, 1, r.n)
+            	end
             	local function roleData()
             		local ok, d = atIdentity(Utils.GetRoleData, nil, LocalPlayer)
             		if ok and type(d) == "table" then return d end
@@ -4229,23 +4224,41 @@ local MODULES = {
             		return s and s:FindFirstChild(name)
             	end
             
-            	local Utility, Network
-            	local libInst = RS:FindFirstChild(CONFIG.LibraryModule)
-            	if not (libInst and libInst:IsA("ModuleScript")) then
-            		problems[#problems + 1] = "missing ReplicatedStorage." .. CONFIG.LibraryModule
-            	else
-            		local okReq, Library = pcall(require, libInst)
-            		if not okReq then
-            			problems[#problems + 1] = "Library require failed (" .. tostring(Library) .. ")"
-            		else
-            			local okU, u = pcall(function() return Library:Load(CONFIG.Utility) end)
-            			local okN, n = pcall(function() return Library:Load(CONFIG.Network) end)
-            			Utility, Network = okU and u or nil, okN and n or nil
-            			need(Utility ~= nil and typeof(Utility.SendData) == "function", "Library:Load('Utility').SendData")
-            			need(Network ~= nil and typeof(Network.FireServer) == "function", "Library:Load('Network').FireServer")
-            			need(Network ~= nil and typeof(Network.InvokeServer) == "function", "Library:Load('Network').InvokeServer")
-            		end
-            	end
+                local Utility, Network
+                local setId = setthreadidentity or setidentity or set_thread_identity
+                local getId = getthreadidentity or getidentity or get_thread_identity
+                local function atId(n, fn, ...)
+                    if not (setId and getId) then return pcall(fn, ...) end
+                    local prev = getId()
+                    pcall(setId, n)
+                    local r = table.pack(pcall(fn, ...))
+                    pcall(setId, prev)
+                    return table.unpack(r, 1, r.n)
+                end
+                local function loadLib(Library, name)
+                    local ok, v = atId(2, function() return Library:Load(name) end)
+                    if ok and v ~= nil then return v end
+                    return nil, tostring(v)
+                end
+                local libInst = RS:FindFirstChild(CONFIG.LibraryModule)
+                if not (libInst and libInst:IsA("ModuleScript")) then
+                    problems[#problems + 1] = "missing ReplicatedStorage." .. CONFIG.LibraryModule
+                else
+                    local okReq, Library = pcall(require, libInst)
+                    if not okReq then
+                        problems[#problems + 1] = "Library require failed (" .. tostring(Library) .. ")"
+                    else
+                        local eU, eN
+                        Utility, eU = loadLib(Library, CONFIG.Utility)
+                        Network, eN = loadLib(Library, CONFIG.Network)
+                        need(Utility ~= nil, "Utility load: " .. tostring(eU))
+                        need(Network ~= nil, "Network load: " .. tostring(eN))
+                        need(Utility ~= nil and Utility.SendData ~= nil, "Utility.SendData")
+                        need(Network ~= nil and Network.FireServer ~= nil, "Network.FireServer")
+                        need(Network ~= nil and Network.InvokeServer ~= nil, "Network.InvokeServer")
+                    end
+                end
+                
             	local gameService = Workspace:FindFirstChild(CONFIG.GameService)
             	local orderEvent = gameService and gameService:FindFirstChild(CONFIG.OrderEvent)
             	need(orderEvent and orderEvent:IsA("RemoteEvent"), "Workspace." .. CONFIG.GameService .. "." .. CONFIG.OrderEvent)
@@ -8691,31 +8704,6 @@ genv.flowedcats = {
 
 
 --// boot
--- Run potentially yielding game modules with a timeout. A module that gets stuck
--- must not keep the splash screen at 80% forever.
-local function runWithTimeout(fn, timeoutSeconds, ...)
-    local args = table.pack(...)
-    local finished, result = false, nil
-    local id = getId and select(2, pcall(getId)) or nil
-    local worker = task.spawn(function()
-        if id and setId then pcall(setId, id) end
-        result = table.pack(pcall(fn, table.unpack(args, 1, args.n)))
-        finished = true
-    end)
-    local deadline = os.clock() + timeoutSeconds
-    while not finished and os.clock() < deadline do
-        task.wait(0.05)
-    end
-    if not finished then
-        pcall(task.cancel, worker)
-        return false, ("timed out after %ds"):format(timeoutSeconds)
-    end
-    if not result or not result[1] then
-        return false, result and tostring(result[2]) or "module task failed"
-    end
-    return true, table.unpack(result, 2, result.n)
-end
-
 local function boot()
     local loader = makeLoader()
     loader.step("Loading assets...", 0.2)
@@ -8747,13 +8735,12 @@ local function boot()
             end
         end
         loader.step("Loading game module...", 0.82)
-        local mountCallOk, mountOk, mountTab = runWithTimeout(mountModule, 8, rec)
+        local mountCallOk, mountOk, mountTab = try("Boot", mountModule, rec)
         if mountCallOk then
             modOk, firstTab = mountOk, mountTab
         else
             modOk, firstTab = false, rec.entry.TabName or rec.entry.Name
-            report("Boot", "Module mount skipped: " .. tostring(mountOk))
-            loader.step("Module timeout - opening fallback menu...", 0.86)
+            loader.step("Module failed - opening fallback menu...", 0.86)
         end
         if modOk then
             setSub(rec.entry.Name .. " " .. rec.entry.Version, T.accent)
