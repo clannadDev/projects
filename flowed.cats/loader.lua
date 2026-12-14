@@ -20,7 +20,7 @@
 	Test hook: set getgenv().FlowedPlaceId = <PlaceId> before running to mount another place's module.
 ]]
 --
-
+print'local edited'
 local CONFIG = {
     Name = "flowed.cats",
     Version = "v1.1.1",
