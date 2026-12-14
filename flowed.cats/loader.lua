@@ -1,5 +1,5 @@
 --!nonstrict
---[[ flowed.cats v1.1.1 ]]
+--[[ flowed.cats v1.1.1F ]]
 
 --[[
 	Boot order : splash loader -> assets -> MODULES (compiled from the sources below) -> game detection
@@ -8325,13 +8325,29 @@ local function hbSync() -- debounced: enable / size / part / transparency change
 end
 
 local genericOn = false
+local ok, err = pcall(function()
+    assert(type(createESP) == "function", "createESP is " .. type(createESP))
+    assert(type(track) == "function", "track is " .. type(track))
+    assert(type(report) == "function", "report is " .. type(report))
+    assert(type(guard) == "function", "guard is " .. type(guard))
+    assert(type(aimStep) == "function", "aimStep is " .. type(aimStep))
+    assert(type(aspectStep) == "function", "aspectStep is " .. type(aspectStep))
+    assert(type(viewFovStep) == "function", "viewFovStep is " .. type(viewFovStep))
+    if hasDrawing then
+        assert(type(Drawing) == "table" and type(Drawing.new) == "function", "Drawing.new missing")
+    end
+end)
+if not ok then
+    warn("[debug startGeneric] " .. tostring(err))
+end
+
 local function startGeneric()
     if genericOn then
         return
     end
     genericOn = true
     for _, p in ipairs(Players:GetPlayers()) do
-        createESP(p)
+        createESP(p) -- function startGeneric
     end
     track(Players.PlayerAdded:Connect(createESP))
     track(Players.PlayerRemoving:Connect(removeESP))
@@ -8650,7 +8666,7 @@ local function boot()
     end
     if not modOk then -- unsupported game or broken module: generic ESP / Aimbot / Utils
         buildGenericTabs()
-        startGeneric()
+        startGeneric() -- 8653 function boot
     end
     firstTab = firstTab or "ESP"
     lastTab = firstTab
@@ -8689,7 +8705,7 @@ track(UIS.InputBegan:Connect(function(input, processed)
 end))
 
 task.spawn(function()
-    local ok, err = xpcall(boot, function(e)
+    local ok, err = xpcall(boot, function(e) -- 8692
         return debug.traceback(tostring(e), 2)
     end)
     if not ok then
