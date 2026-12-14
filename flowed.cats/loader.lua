@@ -1,5 +1,5 @@
 --!nonstrict
---[[ flowed.cats v1.1.12F ]]
+--[[ flowed.cats v1.1.3F ]]
 
 --[[
 	Boot order : splash loader -> assets -> MODULES (compiled from the sources below) -> game detection
@@ -8327,11 +8327,38 @@ end
 local function createESP(_p)
 end
 
+local function debugCheckNil()
+    local checks = {
+        createESP = createESP,
+        removeESP = removeESP,
+        updateESP = updateESP,
+        track = track,
+        report = report,
+        guard = guard,
+        aimStep = aimStep,
+        aspectStep = aspectStep,
+        viewFovStep = viewFovStep,
+        Drawing = Drawing,
+        Drawing_new = Drawing and Drawing.new,
+        RunService = RunService,
+        Players = Players,
+    }
+    for k, v in pairs(checks) do
+        if type(v) ~= "function"
+            and not (k == "Drawing" and type(v) == "table")
+            and not (k == "RunService" and typeof(v) == "Instance")
+            and not (k == "Players" and typeof(v) == "Instance")
+        then
+            warn("[NIL CHECK] " .. k .. " = " .. tostring(v) .. " (type: " .. type(v) .. ")")
+        end
+    end
+end
+
 local genericOn = false
 local function startGeneric()
     if genericOn then
         return
-    end
+    end --8334
     genericOn = true
     for _, p in ipairs(Players:GetPlayers()) do
         createESP(p) -- :8334 function startGeneric
@@ -8650,10 +8677,10 @@ local function boot()
         end
     else
         setSub("not supported")
-    end
+    end -- 8653 function boot
     if not modOk then -- unsupported game or broken module: generic ESP / Aimbot / Utils
         buildGenericTabs()
-        startGeneric() -- 8653 function boot
+        startGeneric()
     end
     firstTab = firstTab or "ESP"
     lastTab = firstTab
@@ -8689,10 +8716,10 @@ track(UIS.InputBegan:Connect(function(input, processed)
         return
     end
     if processed then return end
-end))
+end)) --8692
 
 task.spawn(function()
-    local ok, err = xpcall(boot, function(e) -- 8692
+    local ok, err = xpcall(boot, function(e)
         return debug.traceback(tostring(e), 2)
     end)
     if not ok then
